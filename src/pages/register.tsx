@@ -101,12 +101,21 @@ export default function RegisterPage() {
   const [errors, setErrors] = useState<Partial<Record<keyof Step1Data, string>>>({});
   const [globalError, setGlobalError] = useState('');
 
-  // Fetch plans when step 2 mounts
+  // Fetch plans when step 2 mounts and auto-select first plan
   useEffect(() => {
     if (step === 2 && plans.length === 0) {
       setPlansLoading(true);
       api.get('/saas/plans')
-        .then((r) => setPlans(r.data.plans ?? []))
+        .then((r) => {
+          const loaded: SaasPlan[] = r.data.plans ?? [];
+          setPlans(loaded);
+          // Auto-select the recommended (middle) plan or the first one
+          if (loaded.length > 0 && !selectedPlan) {
+            const recommended = loaded.find((p) => p.slug === 'middle') ?? loaded[0];
+            setSelectedPlan(recommended);
+          }
+        })
+        .catch(() => { /* plans unavailable — allow trial-only flow */ })
         .finally(() => setPlansLoading(false));
     }
   }, [step]);
@@ -193,7 +202,7 @@ export default function RegisterPage() {
 
   // ── Trial only (skip payment) ─────────────────────────────────────────
   const handleTrialOnly = async () => {
-    if (!selectedPlan) return;
+
     setSubmitting(true);
     setGlobalError('');
     try {
@@ -205,7 +214,7 @@ export default function RegisterPage() {
         phone:        form.phone || undefined,
         street:       form.street || undefined,
         city:         form.city || undefined,
-        plan:         selectedPlan.slug,
+        ...(selectedPlan ? { plan: selectedPlan.slug } : {}),
       });
 
       const { token, user } = regRes.data;
@@ -216,10 +225,17 @@ export default function RegisterPage() {
       toast.success('Konto erstellt! Ihre 14-tägige Testphase läuft.');
       navigate('/dashboard');
     } catch (err: any) {
-      const msg = err?.response?.data?.message
-        ?? Object.values(err?.response?.data?.errors ?? {}).flat().join(' ')
-        ?? 'Registrierung fehlgeschlagen.';
-      setGlobalError(String(msg));
+      const status = err?.response?.status;
+      const serverMsg: string =
+        err?.response?.data?.message ??
+        Object.values(err?.response?.data?.errors ?? {}).flat().join(' ') ??
+        '';
+      // 404 with SaasPlan hint → no plans in DB
+      const msg =
+        status === 404 && (serverMsg.toLowerCase().includes('saasplan') || serverMsg === '')
+          ? 'Die Tarifdaten sind noch nicht in der Datenbank vorhanden. Bitte wenden Sie sich an den Administrator.'
+          : serverMsg || 'Registrierung fehlgeschlagen.';
+      setGlobalError(msg);
     } finally {
       setSubmitting(false);
     }
@@ -532,7 +548,7 @@ export default function RegisterPage() {
                   <Button
                     variant="outline"
                     onClick={handleTrialOnly}
-                    disabled={!selectedPlan || submitting}
+                    disabled={submitting}
                     className="gap-1.5 text-sm"
                   >
                     {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}

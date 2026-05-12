@@ -4,7 +4,11 @@ import { RouterProvider } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Toaster } from 'sonner'
 import { router } from './router'
+import { useAuthStore } from './stores/auth-store'
 import './index.css'
+
+// Bootstrap: check if the stored token is still valid
+useAuthStore.getState().fetchUser()
 
 const queryClient = new QueryClient({
   defaultOptions: {
